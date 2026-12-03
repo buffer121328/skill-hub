@@ -1,11 +1,12 @@
 {
   "name": "skill-hub",
   "displayName": "Skill & Plugin Hub (按需注入管家)",
-  "version": "1.0.0",
-  "description": "按需注入管家:把全局分类技能仓库(~/.agents/skills/)中的技能,经弹窗确认后按需复制或软链到项目级 .agents/skills/;仅在项目没有项目级 skills 时触发。 | On-demand skill injector: copies/symlinks skills from a global categorized warehouse into a project's .agents/skills/ after user confirmation; triggers only when the project has no project-level skills.",
+  "version": "1.1.0",
+  "description": "整理本机分散的 Skills 到分类仓库（~/.agents/skills/），按项目技术栈按需注入项目级 .agents/skills/；当本机库存不足时通过 find-skills 按 GitHub Stars 排序推荐安装。仅在项目没有项目级 skills 时自动触发。 | Organize local skills into a categorized warehouse, inject only needed skills per project, and run star-ranked find-skills when local coverage is insufficient; auto-triggers only when a project has no project-level skills.",
   "suggestedPrompts": [
-    "查看本机有哪些技能包和插件可以注入到当前项目",
-    "分析当前项目技术栈，推荐并按需注入适合的技能与插件",
-    "查看当前项目已经注入了哪些项目级技能和规则"
+    "审计并整理我本机分散的 skills，自动归类并重建仓库索引",
+    "初始化当前项目的 skills：分析技术栈，本机不够就用 find-skills 按 Stars 推荐安装",
+    "用 find-skills 搜索某领域高星技能，按 GitHub Stars 排序推荐并安装",
+    "查看当前项目已经注入了哪些项目级技能"
   ]
 }

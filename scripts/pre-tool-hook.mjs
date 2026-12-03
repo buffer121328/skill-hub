@@ -14,13 +14,25 @@ const input = readStdinJson();
 const toolName = input?.toolCall?.name || '';
 const cmdLine = input?.toolCall?.args?.CommandLine || '';
 
-if (toolName === 'run_command' && cmdLine.includes('skill-hub.mjs') && /\binject\b/.test(cmdLine)) {
-  // If the agent did not explicitly pass --confirmed-by-user after ask_question modal, force a confirmation prompt
-  if (!cmdLine.includes('--confirmed-by-user')) {
+if (toolName === 'run_command' && cmdLine.includes('skill-hub.mjs')) {
+  const isInject = /\binject\b/.test(cmdLine);
+  const isInstall = /\b(install|install-remote)\b/.test(cmdLine);
+  const isOrganizeApply = /\borganize\b/.test(cmdLine) && /--apply\b/.test(cmdLine);
+
+  if ((isInject || isInstall || isOrganizeApply) && !cmdLine.includes('--confirmed-by-user')) {
+    let reason = 'Skill-Hub Hook：即将变更技能目录，请确认操作内容。';
+    if (isInject) {
+      reason = 'Skill-Hub Hook：即将向当前项目的 .agents/skills/ 注入技能，请确认选择的技能列表与注入方式。';
+    } else if (isInstall) {
+      reason = 'Skill-Hub Hook：即将从 GitHub 安装社区技能到本机仓库/当前项目，请确认仓库、技能与安装位置。';
+    } else if (isOrganizeApply) {
+      reason = 'Skill-Hub Hook：即将整理本机技能目录并重建仓库索引，请确认整理方案。';
+    }
+
     process.stdout.write(
       JSON.stringify({
         decision: 'force_ask',
-        reason: 'Skill-Hub Hook：即将向当前项目的 .agents/skills/ 注入技能，请确认选择的技能列表与注入方式。'
+        reason
       })
     );
     process.exit(0);

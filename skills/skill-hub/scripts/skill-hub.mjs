@@ -1,352 +1,219 @@
 #!/usr/bin/env node
-import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import {
+  WAREHOUSE_DIR,
+  README_PATH,
+  scanWarehouse,
+  auditLocalSkills,
+  organizeLocalSkills,
+  rebuildWarehouseIndex
+} from './lib/warehouse.mjs';
+import {
+  getProjectStatus,
+  recommendForProject,
+  injectSkills,
+  removeSkills
+} from './lib/project.mjs';
+import {
+  findSkills,
+  installRemoteSkill
+} from './lib/find.mjs';
 
-const HOME = os.homedir();
-const WAREHOUSE_DIR = path.join(HOME, '.agents', 'skills');
-const README_PATH = path.join(WAREHOUSE_DIR, 'README.md');
-const ORIGIN_MARKER = '.skill-hub-origin.json';
+function printHelp() {
+  console.log(`Skill-Hub CLI — Local skill warehouse organizer, project injector & star-ranked find-skills
 
-function parseFrontmatterDesc(mdPath) {
-  if (!fs.existsSync(mdPath)) return '';
-  const text = fs.readFileSync(mdPath, 'utf8');
-  const m = text.match(/description:\s*>?-?\s*\r?\n?([\s\S]*?)(?:\r?\n[a-zA-Z0-9_-]+:|\r?\n---)/);
-  if (m) {
-    return m[1].replace(/\r?\n\s+/g, ' ').replace(/^['"]|['"]$/g, '').trim().slice(0, 160);
-  }
-  return '';
-}
+Usage:
+  node skill-hub.mjs <command> [args] [options]
 
-function scanWarehouse() {
-  const categories = [];
-  const skillMap = new Map();
-
-  if (!fs.existsSync(WAREHOUSE_DIR)) return { categories, skillMap };
-
-  for (const catName of fs.readdirSync(WAREHOUSE_DIR).sort()) {
-    const catPath = path.join(WAREHOUSE_DIR, catName);
-    if (!fs.statSync(catPath).isDirectory() || catName.startsWith('.')) continue;
-
-    const skills = [];
-    for (const sName of fs.readdirSync(catPath).sort()) {
-      const sPath = path.join(catPath, sName);
-      const mdPath = path.join(sPath, 'SKILL.md');
-      if (fs.existsSync(mdPath)) {
-        const desc = parseFrontmatterDesc(mdPath);
-        const item = {
-          name: sName,
-          category: catName,
-          relativePath: `${catName}/${sName}`,
-          sourcePath: sPath,
-          description: desc
-        };
-        skills.push(item);
-        skillMap.set(sName, item);
-      }
-    }
-    if (skills.length > 0) {
-      categories.push({ category: catName, count: skills.length, skills });
-    }
-  }
-  return { categories, skillMap };
-}
-
-function getProjectStatus(projectRoot) {
-  const skillsDir = path.join(projectRoot, '.agents', 'skills');
-  const nativeSkills = [];
-  const injectedSkills = [];
-
-  if (fs.existsSync(skillsDir)) {
-    for (const entry of fs.readdirSync(skillsDir).sort()) {
-      if (entry.startsWith('.')) continue;
-      const full = path.join(skillsDir, entry);
-      const stat = fs.lstatSync(full);
-      if (stat.isSymbolicLink()) {
-        injectedSkills.push({
-          name: entry,
-          mode: 'symlink',
-          source: fs.readlinkSync(full)
-        });
-      } else if (stat.isDirectory()) {
-        const markerPath = path.join(full, ORIGIN_MARKER);
-        if (fs.existsSync(markerPath)) {
-          let meta = {};
-          try {
-            meta = JSON.parse(fs.readFileSync(markerPath, 'utf8'));
-          } catch {}
-          injectedSkills.push({
-            name: entry,
-            mode: 'copy',
-            category: meta.category || null,
-            source: meta.sourcePath || null,
-            injectedAt: meta.injectedAt || null
-          });
-        } else if (fs.existsSync(path.join(full, 'SKILL.md'))) {
-          nativeSkills.push(entry);
-        }
-      }
-    }
-  }
-
-  return {
-    projectRoot,
-    warehouseIndex: README_PATH,
-    nativeSkills,
-    injectedSkills
-  };
-}
-
-function recommendForProject(projectRoot) {
-  const { skillMap } = scanWarehouse();
-  const status = getProjectStatus(projectRoot);
-  const installedSet = new Set([
-    ...status.nativeSkills,
-    ...status.injectedSkills.map((s) => s.name)
-  ]);
-
-  const groups = [];
-  const hasFrontend =
-    fs.existsSync(path.join(projectRoot, 'frontend')) ||
-    fs.existsSync(path.join(projectRoot, '.impeccable')) ||
-    fs.existsSync(path.join(projectRoot, 'src'));
-  const hasDocs = fs.existsSync(path.join(projectRoot, 'docs'));
-  const hasGit = fs.existsSync(path.join(projectRoot, '.git'));
-
-  if (hasFrontend) {
-    const candidates = ['impeccable', 'frontend-design', 'ui-ux-pro-max', 'playground']
-      .filter((n) => skillMap.has(n) && !installedSet.has(n))
-      .map((n) => skillMap.get(n));
-    if (candidates.length > 0) {
-      groups.push({
-        category: '01-frontend-ui',
-        reason: '检测到前端目录（frontend/ 或 .impeccable/）',
-        skills: candidates
-      });
-    }
-  }
-
-  if (hasGit) {
-    const candidates = ['feature-dev', 'code-review', 'review-pr', 'code-simplifier', 'silent-failure-hunter']
-      .filter((n) => skillMap.has(n) && !installedSet.has(n))
-      .map((n) => skillMap.get(n));
-    if (candidates.length > 0) {
-      groups.push({
-        category: '02-code-review-dev',
-        reason: '检测到 Git 工程仓库，适合按需注入功能架构与代码审查技能',
-        skills: candidates
-      });
-    }
-  }
-
-  if (hasDocs) {
-    const candidates = ['pretty-mermaid', 'shuorenhua', 'deep-research', 'html-slides']
-      .filter((n) => skillMap.has(n) && !installedSet.has(n))
-      .map((n) => skillMap.get(n));
-    if (candidates.length > 0) {
-      groups.push({
-        category: '04-docs-slides-research',
-        reason: '检测到 docs/ 文档目录，适合按需注入架构图、去 AI 味审稿与调研技能',
-        skills: candidates
-      });
-    }
-  }
-
-  return {
-    projectRoot,
-    installedNative: status.nativeSkills,
-    installedInjected: status.injectedSkills,
-    recommendedGroups: groups
-  };
-}
-
-function ensureGitExclude(projectRoot, relEntry) {
-  const excludeFile = path.join(projectRoot, '.git', 'info', 'exclude');
-  if (!fs.existsSync(path.dirname(excludeFile))) return false;
-  let content = fs.existsSync(excludeFile) ? fs.readFileSync(excludeFile, 'utf8') : '';
-  const lines = new Set(content.split(/\r?\n/));
-  if (!lines.has(relEntry)) {
-    content = content.replace(/\s*$/, '') + `\n${relEntry}\n`;
-    fs.writeFileSync(excludeFile, content);
-    return true;
-  }
-  return false;
-}
-
-function removeGitExclude(projectRoot, relEntry) {
-  const excludeFile = path.join(projectRoot, '.git', 'info', 'exclude');
-  if (!fs.existsSync(excludeFile)) return;
-  const lines = fs.readFileSync(excludeFile, 'utf8').split(/\r?\n/);
-  const filtered = lines.filter((l) => l.trim() !== relEntry);
-  fs.writeFileSync(excludeFile, filtered.join('\n'));
-}
-
-function resolveTargets(targets) {
-  const { categories, skillMap } = scanWarehouse();
-  const resolved = [];
-  const seen = new Set();
-
-  for (const t of targets) {
-    // Match category name or prefix (e.g., "01-frontend-ui")
-    const cat = categories.find((c) => c.category === t);
-    if (cat) {
-      for (const s of cat.skills) {
-        if (!seen.has(s.name)) {
-          seen.add(s.name);
-          resolved.push(s);
-        }
-      }
-      continue;
-    }
-    // Match "<category>/<skill>" or "<skill>"
-    const skillName = t.includes('/') ? path.basename(t) : t;
-    if (skillMap.has(skillName) && !seen.has(skillName)) {
-      seen.add(skillName);
-      resolved.push(skillMap.get(skillName));
-    }
-  }
-  return resolved;
-}
-
-function injectSkills(projectRoot, targets, { mode = 'copy', excludeGit = true } = {}) {
-  const items = resolveTargets(targets);
-  const destSkillsDir = path.join(projectRoot, '.agents', 'skills');
-  fs.mkdirSync(destSkillsDir, { recursive: true });
-
-  const injected = [];
-  const skipped = [];
-
-  for (const item of items) {
-    const dest = path.join(destSkillsDir, item.name);
-    if (fs.existsSync(dest)) {
-      const stat = fs.lstatSync(dest);
-      const isManagedCopy = stat.isDirectory() && fs.existsSync(path.join(dest, ORIGIN_MARKER));
-      if (!stat.isSymbolicLink() && !isManagedCopy) {
-        skipped.push({
-          name: item.name,
-          reason: '项目 .agents/skills/ 下已存在同名原生技能目录，受保护跳过'
-        });
-        continue;
-      }
-      fs.rmSync(dest, { recursive: true, force: true });
-    }
-
-    if (mode === 'symlink') {
-      fs.symlinkSync(item.sourcePath, dest);
-    } else {
-      fs.cpSync(item.sourcePath, dest, { recursive: true, dereference: true });
-      fs.writeFileSync(
-        path.join(dest, ORIGIN_MARKER),
-        JSON.stringify(
-          {
-            name: item.name,
-            category: item.category,
-            sourcePath: item.sourcePath,
-            injectedAt: new Date().toISOString()
-          },
-          null,
-          2
-        ) + '\n'
-      );
-    }
-
-    if (excludeGit) {
-      ensureGitExclude(projectRoot, `.agents/skills/${item.name}`);
-    }
-
-    injected.push({
-      name: item.name,
-      category: item.category,
-      mode,
-      destPath: dest
-    });
-  }
-
-  return { projectRoot, mode, injected, skipped };
-}
-
-function removeSkills(projectRoot, targets) {
-  const destSkillsDir = path.join(projectRoot, '.agents', 'skills');
-  const removed = [];
-  const skipped = [];
-  if (!fs.existsSync(destSkillsDir)) return { removed, skipped };
-
-  const isAll = targets.includes('all');
-  const resolvedNames = isAll
-    ? null
-    : new Set([
-        ...targets.map((t) => (t.includes('/') ? path.basename(t) : t)),
-        ...resolveTargets(targets).map((i) => i.name)
-      ]);
-
-  for (const entry of fs.readdirSync(destSkillsDir)) {
-    if (!isAll && !resolvedNames.has(entry)) continue;
-    const full = path.join(destSkillsDir, entry);
-    const stat = fs.lstatSync(full);
-    const isManagedCopy = stat.isDirectory() && fs.existsSync(path.join(full, ORIGIN_MARKER));
-
-    if (stat.isSymbolicLink() || isManagedCopy) {
-      fs.rmSync(full, { recursive: true, force: true });
-      removeGitExclude(projectRoot, `.agents/skills/${entry}`);
-      removed.push(entry);
-    } else {
-      skipped.push({ name: entry, reason: '项目原生技能目录，受保护不删除' });
-    }
-  }
-
-  return { projectRoot, removed, skipped };
+Commands:
+  catalog | list                        List local warehouse categories and project status
+  status     --project <root>           Show native & injected skills in a project
+  audit                                 Audit local skills (~/.agents, ~/.codex, ~/.claude, ~/.gemini, ~/.cursor)
+  organize   [--apply]                  Preview (default dry-run) or execute local skills categorization & reindex
+             [--move-external]          Also import unique skills from external agent dirs into warehouse
+             [--clean-broken-links]     Remove broken symlinks found during audit
+             [--map <skill>=<cat>]      Override suggested category (repeatable)
+             [--only <skill>]           Only organize specified skill(s) (repeatable)
+             --confirmed-by-user        Required when passing --apply
+  reindex                               Rebuild ~/.agents/skills/README.md from warehouse folders
+  recommend  --project <root>           Detect project stack, match local skills & flag uncovered stack for find-skills
+  find | find-skills [query...]         Search community skills (skills.sh + GitHub), ranked by GitHub stars (desc)
+             [--project <root>]         Auto-infer search queries from uncovered project stack when query omitted
+             [--limit <n>]              Max results (default: 10)
+             [--source all|skills.sh|github]
+  install    <owner/repo>               Install a skill from GitHub into warehouse and/or project
+             [--skill <skillId>]        Skill subdirectory / name inside a multi-skill repo
+             [--to both|warehouse|project] (default: both)
+             [--category <cat>]         Target warehouse category (auto-suggested if omitted)
+             [--mode copy|symlink]      Injection mode into project (default: copy)
+             [--project <root>]         Target project root (required when --to is project or both)
+             --confirmed-by-user        Required confirmation flag
+  inject     <skill|category...>        Inject local warehouse skill(s) into <project>/.agents/skills/
+             --project <root>
+             [--mode copy|symlink]      (default: copy)
+             [--no-exclude-git]         Do not add injected entries to .git/info/exclude
+             --confirmed-by-user        Required confirmation flag
+  remove     <skill...|all>             Remove skill-hub managed skills from project (native skills protected)
+             --project <root>
+`);
 }
 
 const args = process.argv.slice(2);
 const cmd = args[0] || 'catalog';
+
 let projectRoot = process.cwd();
+let explicitProject = false;
 let mode = 'copy';
 let excludeGit = true;
+let apply = false;
+let moveExternal = false;
+let cleanBrokenLinks = false;
+let limit = 10;
+let source = 'all';
+let skillId = null;
+let to = 'both';
+let category = null;
+const categoryOverrides = {};
+const onlySkills = [];
 const positional = [];
 
 for (let i = 1; i < args.length; i++) {
-  if (args[i] === '--project' && args[i + 1]) {
+  const arg = args[i];
+  if (arg === '--project' && args[i + 1]) {
     projectRoot = path.resolve(args[++i]);
-  } else if (args[i] === '--mode' && args[i + 1]) {
+    explicitProject = true;
+  } else if (arg === '--mode' && args[i + 1]) {
     mode = args[++i];
-  } else if (args[i] === '--no-exclude-git') {
+  } else if (arg === '--no-exclude-git') {
     excludeGit = false;
-  } else if (args[i] === '--confirmed-by-user') {
-    // Consumed flag for PreToolUse hook verification
+  } else if (arg === '--confirmed-by-user') {
+    // Verified by PreToolUse hook
+  } else if (arg === '--apply') {
+    apply = true;
+  } else if (arg === '--move-external') {
+    moveExternal = true;
+  } else if (arg === '--clean-broken-links') {
+    cleanBrokenLinks = true;
+  } else if (arg === '--map' && args[i + 1]) {
+    const pair = args[++i];
+    const eqIdx = pair.indexOf('=');
+    if (eqIdx > 0) {
+      categoryOverrides[pair.slice(0, eqIdx)] = pair.slice(eqIdx + 1);
+    }
+  } else if (arg === '--only' && args[i + 1]) {
+    onlySkills.push(args[++i]);
+  } else if (arg === '--limit' && args[i + 1]) {
+    limit = Math.max(1, Math.min(30, parseInt(args[++i], 10) || 10));
+  } else if (arg === '--source' && args[i + 1]) {
+    source = args[++i];
+  } else if (arg === '--skill' && args[i + 1]) {
+    skillId = args[++i];
+  } else if (arg === '--to' && args[i + 1]) {
+    to = args[++i];
+  } else if (arg === '--category' && args[i + 1]) {
+    category = args[++i];
+  } else if (arg === '-h' || arg === '--help') {
+    printHelp();
+    process.exit(0);
   } else {
-    positional.push(args[i]);
+    positional.push(arg);
   }
 }
 
-if (cmd === 'catalog' || cmd === 'list') {
-  const { categories } = scanWarehouse();
-  const status = getProjectStatus(projectRoot);
-  console.log(
-    JSON.stringify(
-      {
-        warehouseIndex: README_PATH,
-        totalCategories: categories.length,
-        totalSkills: categories.reduce((acc, c) => acc + c.count, 0),
-        projectStatus: status,
-        categories: categories.map((c) => ({
-          category: c.category,
-          count: c.count,
-          skills: c.skills.map((s) => s.name)
-        }))
-      },
-      null,
-      2
-    )
-  );
-} else if (cmd === 'status') {
-  console.log(JSON.stringify(getProjectStatus(projectRoot), null, 2));
-} else if (cmd === 'recommend') {
-  console.log(JSON.stringify(recommendForProject(projectRoot), null, 2));
-} else if (cmd === 'inject') {
-  console.log(JSON.stringify(injectSkills(projectRoot, positional, { mode, excludeGit }), null, 2));
-} else if (cmd === 'remove') {
-  console.log(JSON.stringify(removeSkills(projectRoot, positional), null, 2));
-} else {
-  console.error(`Unknown command: ${cmd}`);
-  process.exit(1);
+async function main() {
+  if (cmd === 'help' || cmd === '-h' || cmd === '--help') {
+    printHelp();
+    return;
+  }
+
+  if (cmd === 'catalog' || cmd === 'list') {
+    const { categories, looseSkills } = scanWarehouse(WAREHOUSE_DIR);
+    const status = getProjectStatus(projectRoot, WAREHOUSE_DIR);
+    console.log(
+      JSON.stringify(
+        {
+          warehouseDir: WAREHOUSE_DIR,
+          warehouseIndex: README_PATH,
+          totalCategories: categories.length,
+          totalSkills: categories.reduce((acc, c) => acc + c.count, 0),
+          looseSkillsCount: looseSkills.length,
+          projectStatus: status,
+          categories: categories.map((c) => ({
+            category: c.category,
+            count: c.count,
+            skills: c.skills.map((s) => s.name)
+          }))
+        },
+        null,
+        2
+      )
+    );
+  } else if (cmd === 'status') {
+    console.log(JSON.stringify(getProjectStatus(projectRoot, WAREHOUSE_DIR), null, 2));
+  } else if (cmd === 'audit') {
+    console.log(JSON.stringify(auditLocalSkills({ warehouseDir: WAREHOUSE_DIR }), null, 2));
+  } else if (cmd === 'organize') {
+    console.log(
+      JSON.stringify(
+        organizeLocalSkills({
+          warehouseDir: WAREHOUSE_DIR,
+          apply,
+          moveExternal,
+          cleanBrokenLinks,
+          categoryOverrides,
+          onlySkills: onlySkills.length > 0 ? onlySkills : null
+        }),
+        null,
+        2
+      )
+    );
+  } else if (cmd === 'reindex') {
+    console.log(JSON.stringify(rebuildWarehouseIndex(WAREHOUSE_DIR), null, 2));
+  } else if (cmd === 'recommend') {
+    console.log(JSON.stringify(recommendForProject(projectRoot, WAREHOUSE_DIR), null, 2));
+  } else if (cmd === 'find' || cmd === 'find-skills') {
+    const res = await findSkills({
+      queries: positional,
+      projectRoot: explicitProject || positional.length === 0 ? projectRoot : null,
+      limit,
+      source,
+      warehouseDir: WAREHOUSE_DIR
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'install' || cmd === 'install-remote') {
+    const repo = positional[0];
+    if (!repo) {
+      console.error('Usage: skill-hub.mjs install <owner/repo> [--skill <skillId>] [--to both|warehouse|project] [--project <root>] --confirmed-by-user');
+      process.exit(1);
+    }
+    const res = await installRemoteSkill({
+      repo,
+      skillId,
+      to,
+      category,
+      mode,
+      projectRoot: to === 'warehouse' ? null : projectRoot,
+      excludeGit,
+      warehouseDir: WAREHOUSE_DIR
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'inject') {
+    console.log(
+      JSON.stringify(
+        injectSkills(projectRoot, positional, { mode, excludeGit, warehouseDir: WAREHOUSE_DIR }),
+        null,
+        2
+      )
+    );
+  } else if (cmd === 'remove') {
+    console.log(JSON.stringify(removeSkills(projectRoot, positional, WAREHOUSE_DIR), null, 2));
+  } else {
+    console.error(`Unknown command: ${cmd}. Run with --help to see available commands.`);
+    process.exit(1);
+  }
 }
+
+main().catch((err) => {
+  console.error(JSON.stringify({ error: err.message || String(err) }, null, 2));
+  process.exit(1);
+});
