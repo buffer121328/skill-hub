@@ -16,6 +16,10 @@ Requires **Node.js 18+** and **`git`**. Optional: `gh auth login` or `GITHUB_TOK
 
 #### 1) Universal CLI (all agents & terminals)
 ```bash
+# Quick global install directly from GitHub (or try once with `npx github:buffer121328/skill-hub --help`)
+npm install -g github:buffer121328/skill-hub
+
+# Or clone locally if you also want to symlink SKILL.md into your agents & use `self-update`:
 git clone https://github.com/buffer121328/skill-hub ~/skill-hub
 cd ~/skill-hub && npm link
 # Now you can run `skill-hub` anywhere:
@@ -96,6 +100,10 @@ All mutating commands (`organize`, `update`) default to **dry-run**. In Antigrav
 
 #### 1) 通用 CLI 安装（任意 Agent / 终端可用）
 ```bash
+# 直接从 GitHub 一行全局安装（也可用 `npx github:buffer121328/skill-hub --help` 免安装试用）
+npm install -g github:buffer121328/skill-hub
+
+# 或者克隆到本地（方便软链 SKILL.md 到各 Agent，并支持 `skill-hub self-update`）：
 git clone https://github.com/buffer121328/skill-hub ~/skill-hub
 cd ~/skill-hub && npm link
 # 之后在任意目录直接运行：
