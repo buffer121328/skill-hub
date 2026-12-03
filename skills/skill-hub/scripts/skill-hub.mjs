@@ -18,12 +18,17 @@ import {
   findSkills,
   installRemoteSkill
 } from './lib/find.mjs';
+import {
+  updateSkills,
+  selfUpdate
+} from './lib/update.mjs';
 
 function printHelp() {
-  console.log(`Skill-Hub CLI — Local skill warehouse organizer, project injector & star-ranked find-skills
+  console.log(`Skill-Hub CLI — Agent-agnostic local skill organizer, project injector, star-ranked find-skills & updater
 
 Usage:
-  node skill-hub.mjs <command> [args] [options]
+  skill-hub <command> [args] [options]
+  (or: node <path-to>/skill-hub.mjs <command> [args] [options])
 
 Commands:
   catalog | list                        List local warehouse categories and project status
@@ -31,7 +36,7 @@ Commands:
   audit                                 Audit local skills (~/.agents, ~/.codex, ~/.claude, ~/.gemini, ~/.cursor)
   organize   [--apply]                  Preview (default dry-run) or execute local skills categorization & reindex
              [--move-external]          Also import unique skills from external agent dirs into warehouse
-             [--clean-broken-links]     Remove broken symlinks found during audit
+             [--clean-broken-links]     Remove broken symlinks (warehouse only unless --move-external is set)
              [--map <skill>=<cat>]      Override suggested category (repeatable)
              [--only <skill>]           Only organize specified skill(s) (repeatable)
              --confirmed-by-user        Required when passing --apply
@@ -48,6 +53,12 @@ Commands:
              [--mode copy|symlink]      Injection mode into project (default: copy)
              [--project <root>]         Target project root (required when --to is project or both)
              --confirmed-by-user        Required confirmation flag
+  update     [--project <root>]         Sync outdated project copies + incrementally re-check project tech stack
+             [--warehouse]              Also check/update remote GitHub skills archived in local warehouse
+             [--remote]                 Check/pull upstream GitHub updates for remote-installed skills
+             [--apply]                  Apply updates (default: dry-run preview)
+             --confirmed-by-user        Required when passing --apply
+  self-update [--check]                 Check or pull the latest skill-hub version from git remote (auto-detects install dir)
   inject     <skill|category...>        Inject local warehouse skill(s) into <project>/.agents/skills/
              --project <root>
              [--mode copy|symlink]      (default: copy)
@@ -68,6 +79,9 @@ let excludeGit = true;
 let apply = false;
 let moveExternal = false;
 let cleanBrokenLinks = false;
+let warehouseFlag = false;
+let remoteFlag = false;
+let checkOnly = false;
 let limit = 10;
 let source = 'all';
 let skillId = null;
@@ -94,6 +108,12 @@ for (let i = 1; i < args.length; i++) {
     moveExternal = true;
   } else if (arg === '--clean-broken-links') {
     cleanBrokenLinks = true;
+  } else if (arg === '--warehouse') {
+    warehouseFlag = true;
+  } else if (arg === '--remote') {
+    remoteFlag = true;
+  } else if (arg === '--check') {
+    checkOnly = true;
   } else if (arg === '--map' && args[i + 1]) {
     const pair = args[++i];
     const eqIdx = pair.indexOf('=');
@@ -183,7 +203,7 @@ async function main() {
   } else if (cmd === 'install' || cmd === 'install-remote') {
     const repo = positional[0];
     if (!repo) {
-      console.error('Usage: skill-hub.mjs install <owner/repo> [--skill <skillId>] [--to both|warehouse|project] [--project <root>] --confirmed-by-user');
+      console.error('Usage: skill-hub install <owner/repo> [--skill <skillId>] [--to both|warehouse|project] [--project <root>] --confirmed-by-user');
       process.exit(1);
     }
     const res = await installRemoteSkill({
@@ -197,6 +217,17 @@ async function main() {
       warehouseDir: WAREHOUSE_DIR
     });
     console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'update') {
+    const res = await updateSkills({
+      projectRoot: explicitProject || !warehouseFlag ? projectRoot : null,
+      warehouse: warehouseFlag,
+      remote: remoteFlag,
+      apply,
+      warehouseDir: WAREHOUSE_DIR
+    });
+    console.log(JSON.stringify(res, null, 2));
+  } else if (cmd === 'self-update') {
+    console.log(JSON.stringify(selfUpdate({ checkOnly }), null, 2));
   } else if (cmd === 'inject') {
     console.log(
       JSON.stringify(

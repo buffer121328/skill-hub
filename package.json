@@ -1,0 +1,17 @@
+{
+  "name": "skill-hub",
+  "version": "1.1.0",
+  "description": "Agent-agnostic local skill organizer, per-project on-demand injector, star-ranked find-skills & skill updater.",
+  "type": "module",
+  "bin": {
+    "skill-hub": "./skills/skill-hub/scripts/skill-hub.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/buffer121328/skill-hub.git"
+  }
+}

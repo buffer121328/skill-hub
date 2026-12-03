@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   WAREHOUSE_DIR,
   ORIGIN_MARKER,
@@ -11,6 +12,9 @@ import {
   rebuildWarehouseIndex
 } from './warehouse.mjs';
 import { ensureGitExclude, recommendForProject } from './project.mjs';
+
+export const WAREHOUSE_SOURCE_MARKER = '.skill-hub-source.json';
+const CLI_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../skill-hub.mjs');
 
 let cachedGithubToken;
 function getGithubToken() {
@@ -66,7 +70,7 @@ function isGithubRepoSlug(source) {
   return typeof source === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(source);
 }
 
-async function fetchGithubRepoMeta(repoSlug) {
+export async function fetchGithubRepoMeta(repoSlug) {
   if (!isGithubRepoSlug(repoSlug)) return null;
   const data = await fetchJsonWithTimeout(
     `https://api.github.com/repos/${repoSlug}`,
@@ -241,8 +245,8 @@ export async function findSkills({
       updatedAt,
       alreadyInWarehouse: skillMap.has(skillName),
       installCommand: item.skillId
-        ? `node ~/.gemini/config/plugins/skill-hub/skills/skill-hub/scripts/skill-hub.mjs install ${item.repo} --skill ${item.skillId} --confirmed-by-user`
-        : `node ~/.gemini/config/plugins/skill-hub/skills/skill-hub/scripts/skill-hub.mjs install ${item.repo} --confirmed-by-user`,
+        ? `node "${CLI_PATH}" install ${item.repo} --skill ${item.skillId} --confirmed-by-user`
+        : `node "${CLI_PATH}" install ${item.repo} --confirmed-by-user`,
       npxSkillsCommand: item.skillId
         ? `npx skills add ${item.repo} --skill ${item.skillId}`
         : `npx skills add ${item.repo}`
@@ -400,6 +404,20 @@ export async function installRemoteSkill({
         if (fs.existsSync(nestedGit)) {
           fs.rmSync(nestedGit, { recursive: true, force: true });
         }
+        fs.writeFileSync(
+          path.join(warehousePath, WAREHOUSE_SOURCE_MARKER),
+          JSON.stringify(
+            {
+              name: cleanName,
+              repo,
+              skillId: skillId || item.dirName,
+              stars: repoMeta?.stars ?? null,
+              installedAt: new Date().toISOString()
+            },
+            null,
+            2
+          ) + '\n'
+        );
       }
 
       if (to === 'project' || to === 'both') {
@@ -437,6 +455,7 @@ export async function installRemoteSkill({
                 category: targetCat,
                 sourcePath: warehousePath,
                 sourceRepo: repo,
+                skillId: skillId || item.dirName,
                 stars: repoMeta?.stars ?? null,
                 injectedAt: new Date().toISOString()
               },

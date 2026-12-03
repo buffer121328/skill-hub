@@ -2,11 +2,11 @@
   "name": "skill-hub",
   "displayName": "Skill & Plugin Hub (按需注入管家)",
   "version": "1.1.0",
-  "description": "整理本机分散的 Skills 到分类仓库（~/.agents/skills/），按项目技术栈按需注入项目级 .agents/skills/；当本机库存不足时通过 find-skills 按 GitHub Stars 排序推荐安装。仅在项目没有项目级 skills 时自动触发。 | Organize local skills into a categorized warehouse, inject only needed skills per project, and run star-ranked find-skills when local coverage is insufficient; auto-triggers only when a project has no project-level skills.",
+  "description": "跨 Agent 通用技能管家：整理本机分散的 Skills 到分类仓库（~/.agents/skills/），按项目技术栈按需注入，库存不足时通过 find-skills 按 GitHub Stars 排序推荐安装，并支持增量更新已装技能与工具自更新。 | Agent-agnostic skill manager: organize local skills into a categorized warehouse, inject per-project skills on demand, run star-ranked find-skills for uncovered stacks, and sync/update skills anytime.",
   "suggestedPrompts": [
-    "审计并整理我本机分散的 skills，自动归类并重建仓库索引",
-    "初始化当前项目的 skills：分析技术栈，本机不够就用 find-skills 按 Stars 推荐安装",
-    "用 find-skills 搜索某领域高星技能，按 GitHub Stars 排序推荐并安装",
-    "查看当前项目已经注入了哪些项目级技能"
+    "用 skill-hub 审计并整理我本机分散的 skills，自动归类并重建仓库索引",
+    "用 skill-hub 初始化当前项目的 skills：本机不够就用 find-skills 按 Stars 推荐安装",
+    "用 skill-hub 更新当前项目已装的 skills，并增量检查新加的技术栈缺口",
+    "用 skill-hub 检查并升级 skill-hub 到最新版本"
   ]
 }
